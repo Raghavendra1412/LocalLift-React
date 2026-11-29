@@ -32,7 +32,16 @@ function Businesses() {
 
     const { data, error } = await supabase
       .from('businesses')
-      .select('*')
+      .select(`
+        *,
+        products (
+          id,
+          reviews (
+            id,
+            rating
+          )
+        )
+      `)
       .order('created_at', { ascending: false })
 
     if (error) {
@@ -40,7 +49,32 @@ function Businesses() {
       setError(error.message)
       setBusinesses([])
     } else {
-      setBusinesses(data || [])
+      const businessesWithRatings = (data || []).map(
+        (business) => {
+          const reviews = (business.products || []).flatMap(
+            (product) => product.reviews || []
+          )
+
+          const reviewCount = reviews.length
+
+          const averageRating =
+            reviewCount > 0
+              ? reviews.reduce(
+                  (sum, review) =>
+                    sum + Number(review.rating),
+                  0
+                ) / reviewCount
+              : null
+
+          return {
+            ...business,
+            rating: averageRating,
+            reviews: reviewCount,
+          }
+        }
+      )
+
+      setBusinesses(businessesWithRatings)
     }
 
     setLoading(false)
@@ -148,6 +182,7 @@ function Businesses() {
           </div>
 
           <div className="store-roof">
+            <span></span>
             <span></span>
             <span></span>
             <span></span>
@@ -291,6 +326,7 @@ function Businesses() {
       ) : error ? (
 
         <div className="businesses-message error">
+
           <h3>
             Unable to load businesses
           </h3>
@@ -306,6 +342,7 @@ function Businesses() {
           >
             Try Again
           </button>
+
         </div>
 
       ) : filteredBusinesses.length === 0 ? (
