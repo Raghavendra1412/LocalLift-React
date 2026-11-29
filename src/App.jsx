@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
 import Navbar from './components/Navbar'
 import Businesses from './pages/Businesses'
 import Login from './pages/Login'
@@ -18,9 +18,12 @@ import './HomeRedesign.css'
 
 function Home() {
   const [role, setRole] = useState(null)
+  const [posts, setPosts] = useState([])
+  const [postsLoading, setPostsLoading] = useState(true)
 
   useEffect(() => {
     loadUserRole()
+    loadBusinessPosts()
   }, [])
 
   async function loadUserRole() {
@@ -46,6 +49,85 @@ function Home() {
     }
 
     setRole(data?.role || 'customer')
+  }
+
+  async function loadBusinessPosts() {
+    setPostsLoading(true)
+
+    const {
+      data: postData,
+      error: postError,
+    } = await supabase
+      .from('business_posts')
+      .select(`
+        id,
+        business_id,
+        title,
+        description,
+        image_url,
+        created_at
+      `)
+      .order('created_at', {
+        ascending: false,
+      })
+      .limit(6)
+
+    if (postError) {
+      console.error('Unable to load business posts:', postError)
+      setPosts([])
+      setPostsLoading(false)
+      return
+    }
+
+    if (!postData || postData.length === 0) {
+      setPosts([])
+      setPostsLoading(false)
+      return
+    }
+
+    const businessIds = [
+      ...new Set(
+        postData
+          .map((post) => post.business_id)
+          .filter(Boolean)
+      ),
+    ]
+
+    let businesses = []
+
+    if (businessIds.length > 0) {
+      const {
+        data: businessData,
+        error: businessError,
+      } = await supabase
+        .from('businesses')
+        .select('id, name')
+        .in('id', businessIds)
+
+      if (businessError) {
+        console.error(
+          'Unable to load business names:',
+          businessError
+        )
+      } else {
+        businesses = businessData || []
+      }
+    }
+
+    const businessMap = {}
+
+    businesses.forEach((business) => {
+      businessMap[business.id] = business.name
+    })
+
+    const postsWithBusiness = postData.map((post) => ({
+      ...post,
+      businessName:
+        businessMap[post.business_id] || 'Local Business',
+    }))
+
+    setPosts(postsWithBusiness)
+    setPostsLoading(false)
   }
 
   return (
@@ -78,29 +160,29 @@ function Home() {
 
             <div className="hero-buttons">
 
-              <a
-                href="/businesses"
+              <Link
+                to="/businesses"
                 className="primary-btn"
               >
                 Explore Businesses
-              </a>
+              </Link>
 
               {(!role || role === 'business' || role === 'admin') && (
-                <a
-                  href="/register-business"
+                <Link
+                  to="/register-business"
                   className="secondary-btn"
                 >
                   Register Your Business
-                </a>
+                </Link>
               )}
 
               {role === 'customer' && (
-                <a
-                  href="/businesses"
+                <Link
+                  to="/businesses"
                   className="secondary-btn"
                 >
                   ⭐ Rate & Review
-                </a>
+                </Link>
               )}
 
             </div>
@@ -138,6 +220,125 @@ function Home() {
             </div>
 
           </div>
+
+        </section>
+
+
+        {/* Latest Business Posters */}
+        <section className="home-posters-section">
+
+          <div className="home-posters-heading">
+
+            <div>
+              <span className="section-label">
+                FROM LOCAL BUSINESSES
+              </span>
+
+              <h2>
+                Latest From Local Businesses
+              </h2>
+
+              <p>
+                Discover the latest offers, updates and posters
+                shared by businesses on LocalLift.
+              </p>
+            </div>
+
+            <Link
+              to="/businesses"
+              className="home-posters-view-all"
+            >
+              Explore Businesses →
+            </Link>
+
+          </div>
+
+
+          {postsLoading ? (
+            <div className="home-posters-loading">
+              Loading latest posts...
+            </div>
+          ) : posts.length === 0 ? (
+            <div className="home-posters-empty">
+              <div className="home-posters-empty-icon">
+                📢
+              </div>
+
+              <h3>
+                Local businesses are getting ready
+              </h3>
+
+              <p>
+                New offers and business posters will appear here.
+              </p>
+            </div>
+          ) : (
+            <div className="home-posters-grid">
+
+              {posts.map((post) => (
+                <Link
+                  to={`/business/${post.business_id}`}
+                  className="home-poster-card"
+                  key={post.id}
+                >
+
+                  <div className="home-poster-image">
+
+                    {post.image_url ? (
+                      <img
+                        src={post.image_url}
+                        alt={
+                          post.title ||
+                          `${post.businessName} poster`
+                        }
+                      />
+                    ) : (
+                      <div className="home-poster-no-image">
+                        📢
+                      </div>
+                    )}
+
+                  </div>
+
+                  <div className="home-poster-content">
+
+                    <span className="home-poster-business">
+                      🏪 {post.businessName}
+                    </span>
+
+                    {post.title && (
+                      <h3>
+                        {post.title}
+                      </h3>
+                    )}
+
+                    {post.description && (
+                      <p>
+                        {post.description}
+                      </p>
+                    )}
+
+                    <div className="home-poster-footer">
+
+                      <span>
+                        {new Date(
+                          post.created_at
+                        ).toLocaleDateString()}
+                      </span>
+
+                      <span className="home-poster-link">
+                        View Business →
+                      </span>
+
+                    </div>
+
+                  </div>
+
+                </Link>
+              ))}
+
+            </div>
+          )}
 
         </section>
 
@@ -261,19 +462,21 @@ function App() {
     <BrowserRouter>
 
       <Routes>
+
         <Route
-  path="/business/:id/analytics"
-  element={<Analytics />}
-/>
+          path="/business/:id/analytics"
+          element={<Analytics />}
+        />
+
         <Route
-  path="/business/:id/posts"
-  element={
-    <div className="app">
-      <Navbar />
-      <BusinessPosts />
-    </div>
-  }
-/>
+          path="/business/:id/posts"
+          element={
+            <div className="app">
+              <Navbar />
+              <BusinessPosts />
+            </div>
+          }
+        />
 
         <Route
           path="/product/:id"
@@ -306,9 +509,9 @@ function App() {
         />
 
         <Route
-  path="/profile"
-  element={<Profile />}
-/>
+          path="/profile"
+          element={<Profile />}
+        />
 
         <Route
           path="/signup"
@@ -330,13 +533,11 @@ function App() {
           }
         />
 
-        {/* Home */}
         <Route
           path="/"
           element={<Home />}
         />
 
-        {/* Businesses */}
         <Route
           path="/businesses"
           element={
